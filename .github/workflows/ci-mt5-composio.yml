@@ -1,0 +1,98 @@
+name: MT5 EA Build, Test & Composio Deploy
+
+on:
+  push:
+    branches: [ main, develop ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest
+          pytest -q
+
+  build-mql5-windows:
+    needs: python-tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate MetaEditor 5
+        id: metaeditor
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "C:\Program Files\MetaTrader 5\metaeditor64.exe",
+            "C:\Program Files (x86)\MetaTrader 5\metaeditor64.exe"
+          )
+          $found = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $found) {
+            Write-Host "MetaEditor64 not pre-installed on runner; skipping native compile check in CI."
+            "available=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "available=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            "path=$found" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Compile MQL5 Expert Advisor
+        if: steps.metaeditor.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          & "${{ steps.metaeditor.outputs.path }}" /compile:"Experts\MarketShiftScalper\MarketShiftScalper.mq5" /log:"compile.log"
+          Get-Content "compile.log"
+          if (Select-String -Path "compile.log" -Pattern "\b[1-9][0-9]* errors\b") {
+            exit 1
+          }
+
+      - name: Package EA artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/Experts/MarketShiftScalper | Out-Null
+          Copy-Item -Recurse -Force Experts/MarketShiftScalper/* dist/Experts/MarketShiftScalper/
+          Copy-Item -Recurse -Force scripts dist/scripts
+          Compress-Archive -Path dist/* -DestinationPath MarketShiftScalper-bundle.zip -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MarketShiftScalper-artifact
+          path: |
+            MarketShiftScalper-bundle.zip
+            compile.log
+          if-no-files-found: ignore
+
+  composio-notify:
+    needs: [ python-tests, build-mql5-windows ]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    env:
+      COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
+      GITHUB_TARGET_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Dispatch Composio deployment/release event
+        run: |
+          python scripts/composio_orchestrator.py

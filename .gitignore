@@ -1,0 +1,28 @@
+# Compiled binaries & build artifacts
+*.ex5
+*.ex4
+*.o
+*.obj
+*.dll
+*.so
+*.dylib
+*.zip
+
+# Logs, reports & telemetry
+*.log
+*.htm
+*.html
+*.csv
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local environment & IDE files
+.env
+.env.*
+*.set.local
+.vscode/
+.idea/
+*.DS_Store
+Thumbs.db

@@ -1,0 +1,11 @@
+InpRiskPercent=0.75
+InpMaxOpenTrades=1
+InpMaxDailyTrades=3
+InpMaxDailyLossPct=2.0
+InpMaxDailyProfitPct=5.0
+InpMinRiskReward=2.0
+InpMaxSpreadPts=45
+InpUseSessionFilter=true
+InpSessionStartHour=9
+InpSessionEndHour=17
+InpAllowCounterSwing=false
